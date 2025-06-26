@@ -67,6 +67,11 @@ func (a *apiCall) FetchAndLoad(ctx context.Context) ([]byte, error) {
 func (a *apiCall) Fetch(ctx context.Context) ([]byte, error) {
 	call, err := variables.SubstituteAllInType(a.logger, a.jsonCtx, a.entry.APICall)
 	if err != nil {
+		if a.entry.APICall.Default != nil {
+			data := a.entry.APICall.Default.Raw
+			a.logger.V(4).Info("failed to substitute variables for APICall, using default value", "default", string(data), "name", a.entry.Name, "URLPath", a.entry.APICall.URLPath, "error", err)
+			return data, nil
+		}
 		return nil, fmt.Errorf("failed to substitute variables in context entry %s %s: %v", a.entry.Name, a.entry.APICall.URLPath, err)
 	}
 
@@ -133,7 +138,17 @@ func (a *apiCall) transformAndStore(jsonData []byte) ([]byte, error) {
 
 	results, err := a.applyJMESPathJSON(path.(string), jsonData)
 	if err != nil {
-		return nil, fmt.Errorf("failed to apply JMESPath %s for context entry %s: %w", path, a.entry.Name, err)
+		if a.entry.APICall.Default != nil {
+			a.logger.V(4).Info("failed to apply JMESPath, falling back to default value for APICall", "name", a.entry.Name, "default", string(a.entry.APICall.Default.Raw), "error", err)
+			err := a.jsonCtx.AddContextEntry(a.entry.Name, a.entry.APICall.Default.Raw)
+			if err != nil {
+				return nil, fmt.Errorf("failed to add resource data to context entry %s: %w", a.entry.Name, err)
+			}
+
+			return a.entry.APICall.Default.Raw, nil
+		} else {
+			return nil, fmt.Errorf("failed to apply JMESPath %s for context entry %s: %w", path, a.entry.Name, err)
+		}
 	}
 
 	contextData, err := json.Marshal(results)
