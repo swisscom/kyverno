@@ -133,6 +133,10 @@ func (a *apiCall) transformAndStore(jsonData []byte) ([]byte, error) {
 
 	results, err := a.applyJMESPathJSON(path.(string), jsonData)
 	if err != nil {
+		if a.entry.APICall.Default != nil {
+			a.logger.V(4).Info("failed to apply JMESPath, falling back to default value for APICall", "name", a.entry.Name, "default", string(a.entry.APICall.Default.Raw), "error", err)
+			return a.entry.APICall.Default.Raw, nil
+		}
 		return nil, fmt.Errorf("failed to apply JMESPath %s for context entry %s: %w", path, a.entry.Name, err)
 	}
 
